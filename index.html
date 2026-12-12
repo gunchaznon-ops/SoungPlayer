@@ -6,7 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0612">
 <style>
-:root{--bg:#0a0612;--card:rgba(255,255,255,.06);--bd:rgba(255,255,255,.12);--tx:#f4f0ff;--mut:#a79fc0;--c1:#ff3d81;--c2:#7a5cff;--c3:#18d6e6;--beat:.6s}
+@property --c1{syntax:"<color>";inherits:true;initial-value:#ff3d81}
+@property --c2{syntax:"<color>";inherits:true;initial-value:#7a5cff}
+@property --c3{syntax:"<color>";inherits:true;initial-value:#18d6e6}
+:root{transition:--c1 var(--tt,.4s) linear,--c2 var(--tt,.4s) linear,--c3 var(--tt,.4s) linear}
+:root{--bg:#0a0612;--card:rgba(255,255,255,.06);--bd:rgba(255,255,255,.12);--tx:#f4f0ff;--mut:#a79fc0;--beat:.6s}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
@@ -24,7 +28,7 @@ input{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid v
 .glow i:nth-child(3){background:var(--c3);left:20vw;bottom:-28vmax;animation-delay:-12s}
 @keyframes drift{to{transform:translate(8vmax,6vmax) scale(1.15)}}
 @keyframes beat{0%,100%{opacity:.3}50%{opacity:.75}}
-@keyframes frame{from{box-shadow:0 0 18px 2px rgba(255,61,129,.45),0 0 60px rgba(122,92,255,.35)}to{box-shadow:0 0 34px 8px rgba(24,214,230,.5),0 0 90px rgba(255,61,129,.4)}}
+@keyframes frame{from{box-shadow:0 0 18px 2px color-mix(in srgb,var(--c1) 55%,transparent),0 0 60px color-mix(in srgb,var(--c2) 40%,transparent)}to{box-shadow:0 0 34px 8px color-mix(in srgb,var(--c3) 55%,transparent),0 0 90px color-mix(in srgb,var(--c1) 40%,transparent)}}
 @keyframes eq{from{height:20%}to{height:100%}}
 body.playing .glow i{animation:drift 18s ease-in-out infinite alternate,beat var(--beat) ease-in-out infinite}
 body.playing .player{animation:frame var(--beat) ease-in-out infinite alternate}
@@ -54,7 +58,7 @@ h1{margin:0;font-size:1.15rem;letter-spacing:.3px;background:linear-gradient(90d
 #list{overflow-y:auto;flex:1;display:grid;gap:8px;align-content:start;padding-right:2px}
 .lbl{font-size:.72rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--mut);margin:4px 2px 0}
 .row{display:flex;align-items:center;gap:10px;padding:6px;border-radius:12px;border:1px solid var(--bd);background:rgba(255,255,255,.04);cursor:pointer}
-.row.on{border-color:var(--c1);background:rgba(255,61,129,.12)}
+.row.on{border-color:var(--c1);background:color-mix(in srgb,var(--c1) 14%,transparent)}
 .row img,.row .ph0{width:64px;height:36px;border-radius:8px;object-fit:cover;background:#000;flex:none}
 .row .ph0{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:rgba(255,255,255,.08)}
 .row .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:.92rem;line-height:1.25}
@@ -108,7 +112,7 @@ body.guest .x{display:none}
  <section id="vp" class="panel">
   <div class="player" id="pl"><div class="empty">Add a song to start playing</div></div>
   <div class="np" id="np">Nothing playing</div>
-  <div class="ctl"><button id="prev">⏮</button><button id="next" class="p">Next ⏭</button><button id="tempo" title="Glow rhythm speed">♪ Normal</button><button id="fs" title="Fullscreen">⛶</button></div>
+  <div class="ctl"><button id="prev">⏮</button><button id="next" class="p">Next ⏭</button><button id="tempo" title="Tap to the beat to set the tempo">♪ Tap tempo</button><button id="auto" title="Automatic tempo">Auto</button><button id="fs" title="Fullscreen">⛶</button></div>
  </section>
  <section id="qp" class="panel">
   <h1>🎵 Song Player</h1>
@@ -172,6 +176,7 @@ function render(){
   for(var k=1;k<tracks.length;k++){var i=(cur+k)%tracks.length;box.appendChild(mkRow(i,false))}
  }
  $("np").textContent=(cur>=0&&tracks[cur])?label(tracks[cur],cur):"Nothing playing";
+ syncTheme();
 }
 function broadcast(){
  var msg={t:"list",tracks:tracks,cur:cur};
@@ -207,8 +212,103 @@ function addItem(p,name){
 }
 $("next").onclick=function(){if(tracks.length)play((cur+1)%tracks.length)};
 $("prev").onclick=function(){if(tracks.length)play((cur-1+tracks.length)%tracks.length)};
-var tempos=[["Slow","1s"],["Normal",".6s"],["Fast",".4s"]],ti=1;
-$("tempo").onclick=function(){ti=(ti+1)%tempos.length;document.documentElement.style.setProperty("--beat",tempos[ti][1]);$("tempo").textContent="♪ "+tempos[ti][0]};
+var bpm=100,baseBpm=100,manual=0,beatN=0,beatTimer=null,pal=[],themeKey="",themeSrc="",themeName="",taps=[];
+var root=document.documentElement;
+function hsl(h,sa,l){return"hsl("+Math.round(((h%360)+360)%360)+","+sa+"%,"+l+"%)"}
+var MOODS=[
+ [/sad|cry|tear|lonely|rain|goodbye|broken|heartbreak|miss|ballad|acoustic|เศร้า|ร้องไห้|คิดถึง|เหงา|ฝน|ลา/i,[220,250,190],70],
+ [/love|heart|kiss|romance|baby|valentine|รัก|หัวใจ/i,[340,320,285],90],
+ [/dance|party|remix|edm|club|bass|\bdj\b|ปาร์ตี้|เต้น|แดนซ์/i,[320,180,55],124],
+ [/rock|metal|fire|war|hard|punk|rage|ร็อค|ไฟ/i,[355,20,42],130],
+ [/chill|lofi|lo-fi|relax|sleep|calm|study|ชิล|สบาย/i,[170,200,260],80]
+];
+function moodPalette(t){
+ var name=t.name||"",hues=null,b=100,i;
+ for(i=0;i<MOODS.length;i++)if(MOODS[i][0].test(name)){hues=MOODS[i][1];b=MOODS[i][2];break}
+ if(!hues){var h=0,str=name||t.id;for(i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))%360;hues=[h,h+50,h+190]}
+ var sa=b>115?92:b<85?72:84;
+ return{pal:hues.map(function(x){return hsl(x,sa,58)}),bpm:b};
+}
+function thumbPalette(id){
+ return new Promise(function(res,rej){
+  var im=new Image();im.crossOrigin="anonymous";
+  im.onload=function(){
+   try{
+    var W=48,H=27,c=document.createElement("canvas");c.width=W;c.height=H;
+    var x=c.getContext("2d");x.drawImage(im,0,0,W,H);
+    var d=x.getImageData(0,0,W,H).data,w=[],k,colorful=0;
+    for(k=0;k<24;k++)w[k]=0;
+    for(k=0;k<d.length;k+=4){
+     var r=d[k]/255,g=d[k+1]/255,b=d[k+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),v=mx,sa=mx?(mx-mn)/mx:0;
+     if(sa>.3&&v>.25){
+      colorful++;var dl=mx-mn,h;
+      if(mx===r)h=((g-b)/dl)%6;else if(mx===g)h=(b-r)/dl+2;else h=(r-g)/dl+4;
+      h=((h*60)+360)%360;w[Math.floor(h/15)%24]+=sa*v;
+     }
+    }
+    if(colorful/(W*H)<.08){res(null);return}
+    var order=w.map(function(v,i){return i}).sort(function(a,b){return w[b]-w[a]}),ch=[];
+    order.forEach(function(bi){
+     if(w[bi]<=0||ch.length>=4)return;
+     var hue=bi*15+7.5;
+     if(ch.every(function(o){var dd=Math.abs(o-hue);return Math.min(dd,360-dd)>=35}))ch.push(hue);
+    });
+    if(!ch.length){res(null);return}
+    while(ch.length<3)ch.push(ch[0]+(ch.length===1?40:180));
+    res(ch.map(function(h){return hsl(h,88,58)}));
+   }catch(e){rej(e)}
+  };
+  im.onerror=rej;
+  im.src="https://i.ytimg.com/vi/"+id+"/mqdefault.jpg";
+ });
+}
+function tempoLabel(){$("tempo").textContent=pal.length?"♪ "+Math.round(bpm)+" BPM"+(manual?" ✋":""):"♪ Tap tempo"}
+function tick(){
+ if(!pal.length)return;var n=pal.length;
+ root.style.setProperty("--c1",pal[beatN%n]);
+ root.style.setProperty("--c2",pal[(beatN+1)%n]);
+ root.style.setProperty("--c3",pal[(beatN+2)%n]);
+ beatN++;
+}
+function restartBeat(){
+ clearInterval(beatTimer);
+ var ms=60000/bpm;
+ root.style.setProperty("--beat",(ms/1000)+"s");
+ root.style.setProperty("--tt",Math.min(ms*.9,1200)+"ms");
+ beatN=0;tick();beatTimer=setInterval(tick,ms);tempoLabel();
+}
+function setPal(p,b,src){pal=p;themeSrc=src;baseBpm=b;bpm=manual||b;restartBeat()}
+function startTheme(t){
+ var key=t.type+t.id;
+ if(key!==themeKey){manual=0;taps=[]}
+ themeKey=key;themeName=t.name||"";
+ var mood=moodPalette(t);
+ setPal(mood.pal,mood.bpm,"mood");
+ if(t.type==="video")thumbPalette(t.id).then(function(p){
+  if(themeKey!==key||!p)return;
+  setPal(p,mood.bpm,"video");
+ }).catch(function(){});
+}
+function stopTheme(){
+ clearInterval(beatTimer);pal=[];themeKey="";themeSrc="";
+ ["--c1","--c2","--c3","--beat","--tt"].forEach(function(k){root.style.removeProperty(k)});
+ tempoLabel();
+}
+function syncTheme(){
+ var t=(cur>=0&&cur<tracks.length)?tracks[cur]:null;
+ if(!t){if(themeKey)stopTheme();return}
+ if(t.type+t.id!==themeKey||(themeSrc==="mood"&&(t.name||"")!==themeName))startTheme(t);
+}
+$("tempo").onclick=function(){
+ var now=Date.now();
+ if(taps.length&&now-taps[taps.length-1]>2500)taps=[];
+ taps.push(now);if(taps.length>7)taps.shift();
+ if(taps.length<3){$("tempo").textContent="♪ keep tapping…";return}
+ var avg=(taps[taps.length-1]-taps[0])/(taps.length-1);
+ manual=Math.max(40,Math.min(200,60000/avg));
+ if(pal.length){bpm=manual;restartBeat()}else{bpm=manual;tempoLabel()}
+};
+$("auto").onclick=function(){manual=0;taps=[];if(pal.length){bpm=baseBpm;restartBeat()}else tempoLabel()};
 $("fs").onclick=function(){
  try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}
 };
