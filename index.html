@@ -3,16 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>MV Player</title>
-<meta name="claude:search" content="A small YouTube music and music-video player. Paste YouTube links to build a playlist, tap a song to watch the MV, and use previous and next buttons. Dark and light themes. Similar to a simple jukebox.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f5f8;--card:#fff;--tx:#17151c;--mut:#6b6677;--ac:#e0245e;--bd:#e3e0ea}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121016;--card:#1d1a24;--tx:#f1eef6;--mut:#9a94a8;--ac:#ff4d86;--bd:#2f2a3a}}
-:root[data-theme="dark"]{--bg:#121016;--card:#1d1a24;--tx:#f1eef6;--mut:#9a94a8;--ac:#ff4d86;--bd:#2f2a3a}
+@media (prefers-color-scheme:dark){:root{--bg:#121016;--card:#1d1a24;--tx:#f1eef6;--mut:#9a94a8;--ac:#ff4d86;--bd:#2f2a3a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:720px;margin:0 auto;padding:16px}
-h1{font-size:1.3rem;margin:0 0 12px}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0}
 .player{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden}
 .player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .empty{display:flex;align-items:center;justify-content:center;height:100%;color:#aaa;text-align:center;padding:16px}
@@ -28,12 +27,27 @@ li.on{border-color:var(--ac)}
 li .t{flex:1;text-align:left;border:0;background:none;padding:8px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 li.on .t{color:var(--ac);font-weight:600}
 li .x{padding:6px 10px;color:var(--mut)}
-.hint{color:var(--mut);font-size:.85rem;margin:8px 0 0}
+.hint,#st{color:var(--mut);font-size:.85rem;margin:8px 0}
+#qrbox{display:none;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px;text-align:center}
+#qr{display:inline-block;background:#fff;padding:10px;border-radius:10px;margin:8px 0}
+#qr img,#qr canvas{display:block}
+.guest .player,.guest .ctl,.guest #share,.guest .x{display:none}
+#sp{display:none;background:#fff;color:#202124;border-radius:14px;padding:8px;margin-bottom:12px;overflow:hidden}
+#sp .hint{color:#555;margin:4px 6px}
+.btns{display:flex;gap:6px}
 </style>
 </head>
 <body>
 <main>
-<h1>🎵 MV Player</h1>
+<div class="top"><h1>🎵 MV Player</h1><div class="btns"><button id="sbtn">🔍 Search</button> <button id="share" class="p">📱 QR</button></div></div>
+<div id="sp"><div id="sm" class="hint"></div></div>
+<div id="qrbox">
+ <div>Scan to join and add songs</div>
+ <div id="qr"></div>
+ <div id="qrst" class="hint">Creating link…</div>
+ <button id="copy">Copy link</button>
+</div>
+<div id="st"></div>
 <div class="player" id="pl"><div class="empty">Add a YouTube link below, then tap it to play.</div></div>
 <div class="ctl"><button id="prev">⏮ Prev</button><button id="next" class="p">Next ⏭</button></div>
 <div class="add">
@@ -42,13 +56,19 @@ li .x{padding:6px 10px;color:var(--mut)}
 <button id="add" class="p">Add to playlist</button>
 </div>
 <ul id="list"></ul>
-<p class="hint">Videos play as the official MV when one exists. Tracks are saved on this device.</p>
+<p class="hint" id="hint">The host must keep this page open for guests to stay connected.</p>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){
 var KEY="mvplayer.tracks",tracks=[],cur=-1;
-try{tracks=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(tracks))tracks=[]}catch(e){tracks=[]}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(tracks))}catch(e){}}
+var joinId=new URLSearchParams(location.search).get("join"),guest=!!joinId;
+var $=function(i){return document.getElementById(i)};
+var conns=[],peer=null,hostConn=null,hostLink="";
+if(guest){document.body.classList.add("guest");$("hint").textContent=""}
+else{try{tracks=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(tracks))tracks=[]}catch(e){tracks=[]}}
+function save(){if(guest)return;try{localStorage.setItem(KEY,JSON.stringify(tracks))}catch(e){}}
 function parse(s){
  s=s.trim();var m;
  if((m=s.match(/[?&]list=([\w-]+)/))&&!/[?&]v=/.test(s)&&!/youtu\.be\//.test(s))return{type:"list",id:m[1]};
@@ -56,32 +76,127 @@ function parse(s){
  return null;
 }
 function render(){
- var ul=document.getElementById("list");ul.innerHTML="";
+ var ul=$("list");ul.innerHTML="";
  tracks.forEach(function(t,i){
   var li=document.createElement("li");if(i===cur)li.className="on";
   var b=document.createElement("button");b.className="t";b.textContent=(t.name||(t.type==="list"?"Playlist ":"Track ")+(i+1));
-  b.onclick=function(){play(i)};
+  if(!guest)b.onclick=function(){play(i)};
+  li.appendChild(b);
   var x=document.createElement("button");x.className="x";x.textContent="✕";x.setAttribute("aria-label","Remove");
-  x.onclick=function(){tracks.splice(i,1);if(cur>=tracks.length)cur=tracks.length-1;save();render()};
-  li.appendChild(b);li.appendChild(x);ul.appendChild(li);
+  x.onclick=function(){tracks.splice(i,1);if(cur>=tracks.length)cur=tracks.length-1;save();render();broadcast()};
+  li.appendChild(x);ul.appendChild(li);
  });
+}
+function broadcast(){
+ var msg={t:"list",tracks:tracks,cur:cur};
+ conns=conns.filter(function(c){return c.open});
+ conns.forEach(function(c){try{c.send(msg)}catch(e){}});
+ if(!guest&&$("qrbox").style.display==="block")$("qrst").textContent=conns.length+" guest(s) connected";
 }
 function play(i){
  if(i<0||i>=tracks.length)return;cur=i;var t=tracks[i];
  var src="https://www.youtube-nocookie.com/embed/"+(t.type==="list"?"videoseries?list="+t.id+"&":t.id+"?")+"autoplay=1&rel=0&playsinline=1";
- var box=document.getElementById("pl");box.innerHTML="";
+ var box=$("pl");box.innerHTML="";
  var f=document.createElement("iframe");f.src=src;f.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";f.allowFullscreen=true;f.title="YouTube player";
- box.appendChild(f);render();
+ box.appendChild(f);render();broadcast();
 }
-document.getElementById("add").onclick=function(){
- var u=document.getElementById("url"),n=document.getElementById("name");
+function valid(d){
+ return d&&(d.type==="video"?/^[\w-]{11}$/.test(d.id):d.type==="list"&&/^[\w-]{10,64}$/.test(d.id));
+}
+function addItem(p,name){
+ name=(name||"").trim().slice(0,60);
+ if(guest){
+  if(hostConn&&hostConn.open){hostConn.send({t:"add",type:p.type,id:p.id,name:name});$("st").textContent="Song sent ✔"}
+  else $("st").textContent="Not connected to the host";
+  return;
+ }
+ tracks.push({type:p.type,id:p.id,name:name});save();render();broadcast();
+ if(cur<0)play(tracks.length-1);
+}
+$("add").onclick=function(){
+ var u=$("url"),n=$("name");
  var p=parse(u.value);if(!p){u.value="";u.placeholder="That doesn’t look like a YouTube link";return}
- tracks.push({type:p.type,id:p.id,name:n.value.trim()});save();u.value="";n.value="";
- render();if(cur<0)play(tracks.length-1);
+ var name=n.value;u.value="";n.value="";addItem(p,name);
 };
-document.getElementById("next").onclick=function(){if(tracks.length)play((cur+1)%tracks.length)};
-document.getElementById("prev").onclick=function(){if(tracks.length)play((cur-1+tracks.length)%tracks.length)};
+
+var CSE_ID="YOUR_SEARCH_ENGINE_ID",cseLoaded=false;
+$("sbtn").onclick=function(){
+ var sp=$("sp");
+ if(sp.style.display==="block"){sp.style.display="none";return}
+ sp.style.display="block";
+ if(CSE_ID==="YOUR_SEARCH_ENGINE_ID"){$("sm").textContent="Search isn’t set up yet. Put your Google search engine ID in the CSE_ID line of index.html.";return}
+ $("sm").textContent="Tap a YouTube result to add it to the playlist.";
+ if(!cseLoaded){
+  cseLoaded=true;
+  var d=document.createElement("div");d.className="gcse-search";d.setAttribute("data-linkTarget","_self");sp.appendChild(d);
+  var sc=document.createElement("script");sc.async=true;sc.src="https://cse.google.com/cse.js?cx="+encodeURIComponent(CSE_ID);document.head.appendChild(sc);
+ }
+};
+$("sp").addEventListener("click",function(e){
+ var a=e.target.closest&&e.target.closest("a");if(!a)return;
+ var u=a.getAttribute("data-ctorig")||a.href||"";
+ var m=u.match(/[?&]q=([^&]+)/);
+ if(/google\.[a-z.]+\/url/.test(u)&&m){try{u=decodeURIComponent(m[1])}catch(x){}}
+ if(!/^https?:/.test(u))return;
+ e.preventDefault();e.stopPropagation();
+ var p=parse(u);
+ if(p){
+  var title=(a.textContent||"").replace(/\s*[-–|]\s*YouTube\s*$/i,"").trim();
+  addItem(p,title);
+  $("sm").textContent="Added ✔ "+(title||"song").slice(0,60);
+ }else $("sm").textContent="That result isn’t a YouTube video or playlist link.";
+},true);
+
+function startHost(){
+ $("qrbox").style.display="block";
+ if(peer)return;
+ if(typeof Peer==="undefined"){$("qrst").textContent="Could not load the connection library.";return}
+ peer=new Peer();
+ peer.on("open",function(id){
+  hostLink=location.origin+location.pathname+"?join="+id;
+  $("qr").innerHTML="";
+  if(typeof QRCode!=="undefined")new QRCode($("qr"),{text:hostLink,width:200,height:200});
+  $("qrst").textContent="0 guest(s) connected";
+ });
+ peer.on("connection",function(c){
+  c.on("open",function(){
+   conns.push(c);
+   c.send({t:"list",tracks:tracks,cur:cur});
+   $("qrst").textContent=conns.filter(function(x){return x.open}).length+" guest(s) connected";
+  });
+  c.on("data",function(d){
+   if(!d||d.t!=="add"||!valid(d)||tracks.length>=200)return;
+   tracks.push({type:d.type,id:d.id,name:String(d.name||"").slice(0,60)});
+   save();render();broadcast();
+   if(cur<0)play(tracks.length-1);
+  });
+  c.on("close",broadcast);
+ });
+ peer.on("error",function(){$("qrst").textContent="Connection error. Close the QR box and try again.";peer=null});
+}
+$("share").onclick=function(){
+ if($("qrbox").style.display==="block"){$("qrbox").style.display="none";return}
+ startHost();
+};
+$("copy").onclick=function(){
+ if(!hostLink)return;
+ try{navigator.clipboard.writeText(hostLink);$("copy").textContent="Copied ✔"}catch(e){window.prompt("Copy this link",hostLink)}
+};
+
+function startGuest(){
+ $("st").textContent="Connecting to the host…";
+ if(typeof Peer==="undefined"){$("st").textContent="Could not load the connection library.";return}
+ peer=new Peer();
+ peer.on("open",function(){
+  hostConn=peer.connect(joinId,{reliable:true});
+  hostConn.on("open",function(){$("st").textContent="Connected ✔ Add songs below"});
+  hostConn.on("data",function(d){if(d&&d.t==="list"&&Array.isArray(d.tracks)){tracks=d.tracks;cur=d.cur;render()}});
+  hostConn.on("close",function(){$("st").textContent="Disconnected. The host closed the page."});
+ });
+ peer.on("error",function(){$("st").textContent="Could not reach the host. Ask them to keep the page open and show the QR again."});
+}
 render();
+if(guest)startGuest();
 })();
 </script>
 </body>
