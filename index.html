@@ -119,12 +119,12 @@ $("add").onclick=function(){
  var name=n.value;u.value="";n.value="";addItem(p,name);
 };
 
-var CSE_ID="YOUR_SEARCH_ENGINE_ID",cseLoaded=false;
+var CSE_ID="e2d6c2b42bba045a9",cseLoaded=false;
 $("sbtn").onclick=function(){
  var sp=$("sp");
  if(sp.style.display==="block"){sp.style.display="none";return}
  sp.style.display="block";
- if(CSE_ID==="YOUR_SEARCH_ENGINE_ID"){$("sm").textContent="Search isn’t set up yet. Put your Google search engine ID in the CSE_ID line of index.html.";return}
+ if(!CSE_ID){$("sm").textContent="Search isn’t set up yet. Put your Google search engine ID in the CSE_ID line of index.html.";return}
  $("sm").textContent="Tap a YouTube result to add it to the playlist.";
  if(!cseLoaded){
   cseLoaded=true;
