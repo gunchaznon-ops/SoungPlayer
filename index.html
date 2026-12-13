@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0612">
 <style>
+@property --c1{syntax:"<color>";inherits:true;initial-value:#ff3d81}
+@property --c2{syntax:"<color>";inherits:true;initial-value:#7a5cff}
+@property --c3{syntax:"<color>";inherits:true;initial-value:#18d6e6}
 :root{--c1:#ff3d81;--c2:#7a5cff;--c3:#18d6e6;--tt:.4s}
 :root{--bg:#0a0612;--card:rgba(255,255,255,.06);--bd:rgba(255,255,255,.12);--tx:#f4f0ff;--mut:#a79fc0;--beat:.6s}
 *{box-sizing:border-box}
@@ -99,6 +102,8 @@ body.guest .x{display:none}
 .chip.sel{border-color:#fff}
 #cc{display:none;gap:8px;margin-top:8px}
 #cc.on{display:flex}
+#fb{width:auto;padding:0}
+label.cr{align-items:center;margin-top:10px}
 #cc input{width:auto;flex:1;min-width:0;height:34px;padding:2px}
 body.guest #cfg,body.guest #cp{display:none}
 
@@ -137,9 +142,10 @@ body.guest #cfg,body.guest #cp{display:none}
 
 <button id="cfg" aria-label="Light settings" title="Light settings">⚙</button>
 <div id="cp">
- <div class="cr"><span>Color speed</span><b id="sv">0.5×</b></div>
- <input type="range" id="sr" min="0.25" max="3" step="0.25" value="0.5">
- <div class="hint">1× = one color change per beat</div>
+ <div class="cr"><span>Color speed</span><b id="sv">8s</b></div>
+ <input type="range" id="sr" min="0.25" max="3" step="0.25" value="1">
+ <div class="hint" id="sh">seconds per color change</div>
+ <label class="cr"><span>Follow the beat</span><input type="checkbox" id="fb"></label>
  <div class="cr"><span>Colors</span></div>
  <div id="chips"></div>
  <div id="cc"><input type="color" id="k1"><input type="color" id="k2"><input type="color" id="k3"></div>
@@ -329,9 +335,12 @@ function tick(){
 }
 function restartBeat(){
  clearInterval(beatTimer);
- var ms=60000/bpm,cms=Math.max(250,(bpm>160?ms*2:ms)/cfg.speed);
- root.style.setProperty("--beat",(ms/1000)+"s");
- root.style.setProperty("--tt",Math.min(cms*.9,1200)+"ms");
+ var ms=60000/bpm,steady=!cfg.follow;
+ var cms=steady?8000/cfg.speed:Math.max(250,(bpm>160?ms*2:ms)/cfg.speed);
+ var tt=steady?cms:Math.min(cms*.9,1200);
+ root.style.setProperty("--beat",steady?"4s":(ms/1000)+"s");
+ root.style.setProperty("--tt",tt+"ms");
+ root.style.transition=steady?"--c1 "+tt+"ms linear,--c2 "+tt+"ms linear,--c3 "+tt+"ms linear":"none";
  tempoLabel();
  if(!active)return;
  beatN=0;tick();beatTimer=setInterval(tick,cms);
@@ -359,18 +368,19 @@ function syncTheme(){
  if(!t){if(themeKey)stopTheme();return}
  if(t.type+t.id!==themeKey||(themeSrc==="mood"&&(t.name||"")!==themeName))startTheme(t);
 }
-var cfg={speed:.5,mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
+var cfg={speed:1,follow:false,mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
 var PRESETS={neon:["#ff3d81","#7a5cff","#18d6e6"],ocean:["#00c2ff","#2979ff","#00e5b0"],sunset:["#ff5e3a","#ff2a68","#ffb300"],forest:["#2ecc71","#00bfa5","#c6ff00"],candy:["#ff6ec7","#ffd166","#7bffd4"]};
 try{
- var sv=JSON.parse(localStorage.getItem("mvplayer.theme")||"null");
+ var sv=JSON.parse(localStorage.getItem("mvplayer.theme2")||"null");
  if(sv){
   cfg.speed=Math.max(.25,Math.min(3,+sv.speed||1));
   if(typeof sv.mode==="string")cfg.mode=sv.mode;
+  cfg.follow=!!sv.follow;
   if(Array.isArray(sv.custom)&&sv.custom.length===3&&sv.custom.every(function(c){return/^#[0-9a-f]{6}$/i.test(c)}))cfg.custom=sv.custom;
  }
 }catch(e){}
 function userPal(){return cfg.mode==="custom"?cfg.custom:(PRESETS[cfg.mode]||null)}
-function saveCfg(){try{localStorage.setItem("mvplayer.theme",JSON.stringify(cfg))}catch(e){}}
+function saveCfg(){try{localStorage.setItem("mvplayer.theme2",JSON.stringify(cfg))}catch(e){}}
 function applyStatic(u){root.style.setProperty("--c1",u[0]);root.style.setProperty("--c2",u[1]);root.style.setProperty("--c3",u[2])}
 function applyCfg(){
  var u=userPal();
@@ -392,8 +402,13 @@ function renderChips(){
   box.appendChild(b);
  });
 }
-$("sr").value=cfg.speed;$("sv").textContent=cfg.speed+"×";
-$("sr").oninput=function(){cfg.speed=+$("sr").value;$("sv").textContent=cfg.speed+"×";saveCfg();if(pal.length&&active)restartBeat()};
+function updateSv(){
+ $("sv").textContent=cfg.follow?cfg.speed+"×":Math.round(8/cfg.speed)+"s";
+ $("sh").textContent=cfg.follow?"1× = one color change per beat":"seconds per color change (steady)";
+}
+$("sr").value=cfg.speed;$("fb").checked=cfg.follow;updateSv();
+$("sr").oninput=function(){cfg.speed=+$("sr").value;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
+$("fb").onchange=function(){cfg.follow=$("fb").checked;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
 ["k1","k2","k3"].forEach(function(id,i){
  $(id).value=cfg.custom[i];
  $(id).oninput=function(){cfg.custom[i]=$(id).value;saveCfg();renderChips();if(cfg.mode==="custom")applyCfg()};
