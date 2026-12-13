@@ -103,6 +103,7 @@ body.guest .x{display:none}
 #cc{display:none;gap:8px;margin-top:8px}
 #cc.on{display:flex}
 #dm{padding:8px;font-size:.85rem}
+#rq{width:auto;padding:0}
 #gl{margin-bottom:8px}
 body:not(.guest) #gl{display:none}
 .tt small{color:var(--mut)}
@@ -151,6 +152,7 @@ body.guest #cfg,body.guest #cp{display:none}
  <input type="range" id="sr" min="0.25" max="3" step="0.25" value="1">
  <div class="hint" id="sh">seconds per color change</div>
  <label class="cr"><span>Follow the beat</span><input type="checkbox" id="fb"></label>
+ <label class="cr"><span>Remove songs after playing</span><input type="checkbox" id="rq"></label>
  <div class="cr"><span>Only this email domain</span></div>
  <input id="dm" placeholder="e.g. school.ac.th (optional)" autocomplete="off">
  <div class="cr"><span>Colors</span></div>
@@ -249,7 +251,7 @@ function onState(e){
   try{var vd=player.getVideoData(),t=tracks[cur];
    if(t&&t.type==="video"&&!t.name&&vd&&vd.title){t.name=String(vd.title).slice(0,60);save();render();broadcast()}}catch(x){}
  }else if(st===2||st===5)setActive(false);
- else if(st===0){setActive(false);if(tracks.length)play((cur+1)%tracks.length)}
+ else if(st===0){setActive(false);advance()}
 }
 function play(i){
  if(i<0||i>=tracks.length)return;cur=i;var t=tracks[i];
@@ -284,7 +286,10 @@ function fetchTitle(t){
 function addItem(p,name){
  name=(name||"").trim().slice(0,60);
  if(guest){
-  if(GOOGLE_CLIENT_ID&&!gTok){$("st").textContent="Please sign in with Google first";return}
+  if(GOOGLE_CLIENT_ID){
+   var okTok=false;try{okTok=!!gTok&&jwtPart(gTok.split(".")[1]).exp*1000>Date.now()+30000}catch(e){}
+   if(!okTok){gTok="";try{sessionStorage.removeItem("mvplayer.tok")}catch(e){}showGl();$("st").textContent="Please sign in with Google first";return}
+  }
   if(hostConn&&hostConn.open){hostConn.send({t:"add",type:p.type,id:p.id,name:name,tok:gTok});$("st").textContent="Song sent ✔"}
   else $("st").textContent="Not connected to the host";
   return;
@@ -292,8 +297,24 @@ function addItem(p,name){
  var t={type:p.type,id:p.id,name:name};tracks.push(t);save();render();broadcast();fetchTitle(t);
  if(cur<0)play(tracks.length-1);
 }
-$("next").onclick=function(){if(tracks.length)play((cur+1)%tracks.length)};
-$("prev").onclick=function(){if(tracks.length)play((cur-1+tracks.length)%tracks.length)};
+function advance(){
+ if(!tracks.length)return;
+ if(!cfg.queue||cur<0||cur>=tracks.length){play(cur<0||cur>=tracks.length?0:(cur+1)%tracks.length);return}
+ var i=cur;
+ tracks.splice(i,1);save();
+ if(!tracks.length){
+  cur=-1;setActive(false);
+  try{if(player&&player.destroy)player.destroy()}catch(e){}
+  player=null;$("pl").innerHTML='<div class="empty">Add a song to start playing</div>';
+  render();broadcast();return;
+ }
+ play(i>=tracks.length?0:i);
+}
+$("next").onclick=advance;
+$("prev").onclick=function(){
+ if(cfg.queue){try{if(player&&player.seekTo)player.seekTo(0,true)}catch(e){}return}
+ if(tracks.length)play((cur-1+tracks.length)%tracks.length);
+};
 var bpm=100,baseBpm=100,manual=0,beatN=0,beatTimer=null,pal=[],themeKey="",themeSrc="",themeName="",taps=[],active=false,player=null,micOn=false,detBpm=0,env=[],times=[],micStream=null,ac=null,envTimer=null;
 var root=document.documentElement;
 function hsl(h,sa,l){return"hsl("+Math.round(((h%360)+360)%360)+","+sa+"%,"+l+"%)"}
@@ -390,14 +411,14 @@ function syncTheme(){
  if(!t){if(themeKey)stopTheme();return}
  if(t.type+t.id!==themeKey||(themeSrc==="mood"&&(t.name||"")!==themeName))startTheme(t);
 }
-var cfg={speed:1,follow:false,domain:"",mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
+var cfg={speed:1,follow:false,queue:true,domain:"",mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
 var PRESETS={neon:["#ff3d81","#7a5cff","#18d6e6"],ocean:["#00c2ff","#2979ff","#00e5b0"],sunset:["#ff5e3a","#ff2a68","#ffb300"],forest:["#2ecc71","#00bfa5","#c6ff00"],candy:["#ff6ec7","#ffd166","#7bffd4"]};
 try{
  var sv=JSON.parse(localStorage.getItem("mvplayer.theme2")||"null");
  if(sv){
   cfg.speed=Math.max(.25,Math.min(3,+sv.speed||1));
   if(typeof sv.mode==="string")cfg.mode=sv.mode;
-  cfg.follow=!!sv.follow;cfg.domain=typeof sv.domain==="string"?sv.domain.slice(0,60):"";
+  cfg.follow=!!sv.follow;cfg.queue=sv.queue!==false;cfg.domain=typeof sv.domain==="string"?sv.domain.slice(0,60):"";
   if(Array.isArray(sv.custom)&&sv.custom.length===3&&sv.custom.every(function(c){return/^#[0-9a-f]{6}$/i.test(c)}))cfg.custom=sv.custom;
  }
 }catch(e){}
@@ -430,6 +451,8 @@ function updateSv(){
 }
 $("sr").value=cfg.speed;$("fb").checked=cfg.follow;updateSv();
 $("sr").oninput=function(){cfg.speed=+$("sr").value;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
+$("rq").checked=cfg.queue;
+$("rq").onchange=function(){cfg.queue=$("rq").checked;saveCfg()};
 $("dm").value=cfg.domain;
 $("dm").oninput=function(){cfg.domain=$("dm").value.trim().replace(/^@/,"");saveCfg()};
 $("fb").onchange=function(){cfg.follow=$("fb").checked;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
@@ -627,7 +650,7 @@ function startGuest(){
  peer.on("open",function(){
   hostConn=peer.connect(joinId,{reliable:true});
   hostConn.on("open",function(){$("st").textContent="Connected ✔ Add songs with ＋ Link or 🔍 Search"});
-  hostConn.on("data",function(d){if(d&&d.t==="msg"){$("st").textContent=String(d.text).slice(0,100);return}if(d&&d.t==="list"&&Array.isArray(d.tracks)){tracks=d.tracks;cur=d.cur;var was=active;active=!!d.on;render();if(active&&!was&&pal.length)restartBeat();if(!active)clearInterval(beatTimer)}});
+  hostConn.on("data",function(d){if(d&&d.t==="msg"){$("st").textContent=String(d.text).slice(0,100);if(/sign in/i.test(String(d.text))){gTok="";showGl()}return}if(d&&d.t==="list"&&Array.isArray(d.tracks)){tracks=d.tracks;cur=d.cur;var was=active;active=!!d.on;render();if(active&&!was&&pal.length)restartBeat();if(!active)clearInterval(beatTimer)}});
   hostConn.on("close",function(){$("st").textContent="Disconnected. The host closed the page."});
  });
  peer.on("error",function(){$("st").textContent="Could not reach the host. Ask them to keep the page open and show the QR again."});
