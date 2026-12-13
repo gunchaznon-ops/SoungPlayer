@@ -102,6 +102,10 @@ body.guest .x{display:none}
 .chip.sel{border-color:#fff}
 #cc{display:none;gap:8px;margin-top:8px}
 #cc.on{display:flex}
+#dm{padding:8px;font-size:.85rem}
+#gl{margin-bottom:8px}
+body:not(.guest) #gl{display:none}
+.tt small{color:var(--mut)}
 #fb{width:auto;padding:0}
 label.cr{align-items:center;margin-top:10px}
 #cc input{width:auto;flex:1;min-width:0;height:34px;padding:2px}
@@ -126,6 +130,7 @@ body.guest #cfg,body.guest #cp{display:none}
  <section id="pp" class="panel">
   <div class="ph"><b>Playlist</b><span><button id="blink">＋ Link</button><button id="bsearch" class="p">🔍 Search</button></span></div>
   <div id="st" class="hint"></div>
+  <div id="gl"></div>
   <div id="list"></div>
  </section>
  <section id="vp" class="panel">
@@ -146,6 +151,8 @@ body.guest #cfg,body.guest #cp{display:none}
  <input type="range" id="sr" min="0.25" max="3" step="0.25" value="1">
  <div class="hint" id="sh">seconds per color change</div>
  <label class="cr"><span>Follow the beat</span><input type="checkbox" id="fb"></label>
+ <div class="cr"><span>Only this email domain</span></div>
+ <input id="dm" placeholder="e.g. school.ac.th (optional)" autocomplete="off">
  <div class="cr"><span>Colors</span></div>
  <div id="chips"></div>
  <div id="cc"><input type="color" id="k1"><input type="color" id="k2"><input type="color" id="k3"></div>
@@ -169,10 +176,11 @@ body.guest #cfg,body.guest #cp{display:none}
 <script>
 (function(){
 var CSE_ID="e2d6c2b42bba045a9";
+var GOOGLE_CLIENT_ID="540446304945-u2jiuf6v3kkovu2i48v9vh2tfcrbtb6h.apps.googleusercontent.com";
 var KEY="mvplayer.tracks",tracks=[],cur=-1;
 var joinId=new URLSearchParams(location.search).get("join"),guest=!!joinId;
 var $=function(i){return document.getElementById(i)};
-var conns=[],peer=null,hostConn=null,hostLink="",cseLoaded=false;
+var conns=[],banned={},peer=null,hostConn=null,hostLink="",cseLoaded=false;
 if(guest)document.body.classList.add("guest");
 else{try{tracks=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(tracks))tracks=[]}catch(e){tracks=[]}}
 function save(){if(guest)return;try{localStorage.setItem(KEY,JSON.stringify(tracks))}catch(e){}}
@@ -187,10 +195,11 @@ function mkRow(i,now){
  var t=tracks[i],r=document.createElement("div");r.className="row"+(now?" on":"");
  if(t.type==="video"&&/^[\w-]{11}$/.test(t.id)){var im=document.createElement("img");im.loading="lazy";im.alt="";im.src="https://i.ytimg.com/vi/"+t.id+"/mqdefault.jpg";r.appendChild(im)}
  else{var p=document.createElement("div");p.className="ph0";p.textContent="🎶";r.appendChild(p)}
- var tt=document.createElement("div");tt.className="tt";tt.textContent=label(t,i);r.appendChild(tt);
+ var tt=document.createElement("div");tt.className="tt";tt.textContent=label(t,i);if(t.by){var by=document.createElement("small");by.textContent=" · "+t.by;tt.appendChild(by)}r.appendChild(tt);
  if(now){var e=document.createElement("div");e.className="eq";e.innerHTML="<b></b><b></b><b></b><b></b>";r.appendChild(e)}
  var x=document.createElement("button");x.className="x";x.textContent="✕";x.setAttribute("aria-label","Remove");
  x.onclick=function(ev){ev.stopPropagation();tracks.splice(i,1);if(i<cur)cur--;else if(i===cur)cur=Math.min(cur,tracks.length-1);save();render();broadcast()};
+ if(!guest&&t.u){var bl=document.createElement("button");bl.className="x";bl.textContent="🚫";bl.setAttribute("aria-label","Block user");bl.onclick=function(ev){ev.stopPropagation();blockUser(t)};r.appendChild(bl)}
  r.appendChild(x);
  if(!guest)r.onclick=function(){play(i)};
  return r;
@@ -209,8 +218,20 @@ function render(){
  $("np").textContent=(cur>=0&&tracks[cur])?label(tracks[cur],cur):"Nothing playing";
  syncTheme();
 }
+function pub(){return tracks.map(function(t){return{type:t.type,id:t.id,name:t.name,by:t.by}})}
+function saveBanned(){try{localStorage.setItem("mvplayer.banned",JSON.stringify(banned))}catch(e){}}
+try{var bj=JSON.parse(localStorage.getItem("mvplayer.banned")||"{}");if(bj&&typeof bj==="object")banned=bj}catch(e){}
+function blockUser(t){
+ if(!t.u||!window.confirm("Block "+(t.by||"this user")+" and remove their songs?"))return;
+ banned[t.u]=1;saveBanned();
+ var ct=tracks[cur];
+ tracks=tracks.filter(function(x){return x.u!==t.u});
+ var k=ct?tracks.indexOf(ct):-1;
+ cur=k>=0?k:Math.min(cur,tracks.length-1);
+ save();render();broadcast();
+}
 function broadcast(){
- var msg={t:"list",tracks:tracks,cur:cur,on:active};
+ var msg={t:"list",tracks:pub(),cur:cur,on:active};
  conns=conns.filter(function(c){return c.open});
  conns.forEach(function(c){try{c.send(msg)}catch(e){}});
  if(!guest)$("qrst").textContent=conns.length+" guest(s) connected";
@@ -263,7 +284,8 @@ function fetchTitle(t){
 function addItem(p,name){
  name=(name||"").trim().slice(0,60);
  if(guest){
-  if(hostConn&&hostConn.open){hostConn.send({t:"add",type:p.type,id:p.id,name:name});$("st").textContent="Song sent ✔"}
+  if(GOOGLE_CLIENT_ID&&!gTok){$("st").textContent="Please sign in with Google first";return}
+  if(hostConn&&hostConn.open){hostConn.send({t:"add",type:p.type,id:p.id,name:name,tok:gTok});$("st").textContent="Song sent ✔"}
   else $("st").textContent="Not connected to the host";
   return;
  }
@@ -368,14 +390,14 @@ function syncTheme(){
  if(!t){if(themeKey)stopTheme();return}
  if(t.type+t.id!==themeKey||(themeSrc==="mood"&&(t.name||"")!==themeName))startTheme(t);
 }
-var cfg={speed:1,follow:false,mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
+var cfg={speed:1,follow:false,domain:"",mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
 var PRESETS={neon:["#ff3d81","#7a5cff","#18d6e6"],ocean:["#00c2ff","#2979ff","#00e5b0"],sunset:["#ff5e3a","#ff2a68","#ffb300"],forest:["#2ecc71","#00bfa5","#c6ff00"],candy:["#ff6ec7","#ffd166","#7bffd4"]};
 try{
  var sv=JSON.parse(localStorage.getItem("mvplayer.theme2")||"null");
  if(sv){
   cfg.speed=Math.max(.25,Math.min(3,+sv.speed||1));
   if(typeof sv.mode==="string")cfg.mode=sv.mode;
-  cfg.follow=!!sv.follow;
+  cfg.follow=!!sv.follow;cfg.domain=typeof sv.domain==="string"?sv.domain.slice(0,60):"";
   if(Array.isArray(sv.custom)&&sv.custom.length===3&&sv.custom.every(function(c){return/^#[0-9a-f]{6}$/i.test(c)}))cfg.custom=sv.custom;
  }
 }catch(e){}
@@ -408,6 +430,8 @@ function updateSv(){
 }
 $("sr").value=cfg.speed;$("fb").checked=cfg.follow;updateSv();
 $("sr").oninput=function(){cfg.speed=+$("sr").value;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
+$("dm").value=cfg.domain;
+$("dm").oninput=function(){cfg.domain=$("dm").value.trim().replace(/^@/,"");saveCfg()};
 $("fb").onchange=function(){cfg.follow=$("fb").checked;updateSv();saveCfg();if(pal.length&&active)restartBeat()};
 ["k1","k2","k3"].forEach(function(id,i){
  $(id).value=cfg.custom[i];
@@ -519,6 +543,43 @@ $("sp").addEventListener("click",function(e){
 },true);
 
 /* host: QR + connections */
+var jwks=null,gTok="",gName="";
+function b64u(x){x=x.replace(/-/g,"+").replace(/_/g,"/");while(x.length%4)x+="=";return Uint8Array.from(atob(x),function(c){return c.charCodeAt(0)})}
+function jwtPart(x){return JSON.parse(new TextDecoder().decode(b64u(x)))}
+function getKeys(){
+ if(jwks)return Promise.resolve(jwks);
+ return fetch("https://www.googleapis.com/oauth2/v3/certs").then(function(r){return r.json()}).then(function(j){jwks=j.keys;return jwks});
+}
+function verifyToken(tok){
+ var p=String(tok||"").split(".");if(p.length!==3)return Promise.reject(0);
+ var hd,pl;try{hd=jwtPart(p[0]);pl=jwtPart(p[1])}catch(e){return Promise.reject(0)}
+ if(hd.alg!=="RS256"||pl.aud!==GOOGLE_CLIENT_ID||(pl.iss!=="https://accounts.google.com"&&pl.iss!=="accounts.google.com")||!(pl.exp*1000>Date.now())||!pl.sub)return Promise.reject(0);
+ return getKeys().then(function(keys){
+  var k=keys.filter(function(x){return x.kid===hd.kid})[0];
+  if(!k){jwks=null;throw 0}
+  return crypto.subtle.importKey("jwk",k,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]).then(function(key){
+   return crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64u(p[2]),new TextEncoder().encode(p[0]+"."+p[1]));
+  }).then(function(ok){if(!ok)throw 0;return pl});
+ });
+}
+function showGl(){
+ var box=$("gl");
+ if(gTok){box.textContent="✔ Signed in as "+(gName||"you");return}
+ box.innerHTML='<div class="hint">Sign in with Google to add songs</div><div id="gb"></div>';
+ if(window.google&&google.accounts&&google.accounts.id)google.accounts.id.renderButton($("gb"),{theme:"filled_black",size:"large"});
+}
+function setTok(t){try{gName=jwtPart(t.split(".")[1]).name||""}catch(e){gName=""}gTok=t;try{sessionStorage.setItem("mvplayer.tok",t)}catch(e){}}
+function guestLogin(){
+ if(!GOOGLE_CLIENT_ID)return;
+ try{var s0=sessionStorage.getItem("mvplayer.tok");if(s0&&jwtPart(s0.split(".")[1]).exp*1000>Date.now()+60000)setTok(s0)}catch(e){}
+ showGl();
+ var sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;
+ sc.onload=function(){
+  google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:function(r){setTok(r.credential);showGl()}});
+  showGl();
+ };
+ document.head.appendChild(sc);
+}
 function startHost(){
  if(typeof Peer==="undefined"){$("qrst").textContent="Could not load the connection library.";return}
  peer=new Peer();
@@ -529,12 +590,24 @@ function startHost(){
   $("qrst").textContent="0 guest(s) connected";
  });
  peer.on("connection",function(c){
-  c.on("open",function(){conns.push(c);c.send({t:"list",tracks:tracks,cur:cur,on:active});broadcast()});
+  c.on("open",function(){conns.push(c);c.send({t:"list",tracks:pub(),cur:cur,on:active});broadcast()});
   c.on("data",function(d){
    if(!d||d.t!=="add"||!valid(d)||tracks.length>=200)return;
+   var say=function(x){try{c.send({t:"msg",text:x})}catch(e){}};
    var t={type:d.type,id:d.id,name:String(d.name||"").slice(0,60)};
-   tracks.push(t);save();render();broadcast();fetchTitle(t);
-   if(cur<0)play(tracks.length-1);
+   function accept(u){
+    if(u){t.by=String(u.name||u.email||"Guest").slice(0,40);t.u=u.sub}
+    tracks.push(t);save();render();broadcast();fetchTitle(t);say("Added ✔");
+    if(cur<0)play(tracks.length-1);
+   }
+   if(!GOOGLE_CLIENT_ID){accept(null);return}
+   verifyToken(d.tok).then(function(u){
+    if(banned[u.sub]){say("You have been blocked by the host");return}
+    var dom=(cfg.domain||"").toLowerCase();
+    if(dom&&String(u.email||"").toLowerCase().split("@")[1]!==dom){say("Only @"+dom+" accounts can add songs");return}
+    if(tracks.filter(function(x){return x.u===u.sub}).length>=10){say("You’ve reached the limit of 10 songs");return}
+    accept(u);
+   }).catch(function(){say("Please sign in with Google first")});
   });
   c.on("close",broadcast);
  });
@@ -548,12 +621,13 @@ $("copy").onclick=function(){
 /* guest */
 function startGuest(){
  $("st").textContent="Connecting to the host…";
+ guestLogin();
  if(typeof Peer==="undefined"){$("st").textContent="Could not load the connection library.";return}
  peer=new Peer();
  peer.on("open",function(){
   hostConn=peer.connect(joinId,{reliable:true});
   hostConn.on("open",function(){$("st").textContent="Connected ✔ Add songs with ＋ Link or 🔍 Search"});
-  hostConn.on("data",function(d){if(d&&d.t==="list"&&Array.isArray(d.tracks)){tracks=d.tracks;cur=d.cur;var was=active;active=!!d.on;render();if(active&&!was&&pal.length)restartBeat();if(!active)clearInterval(beatTimer)}});
+  hostConn.on("data",function(d){if(d&&d.t==="msg"){$("st").textContent=String(d.text).slice(0,100);return}if(d&&d.t==="list"&&Array.isArray(d.tracks)){tracks=d.tracks;cur=d.cur;var was=active;active=!!d.on;render();if(active&&!was&&pal.length)restartBeat();if(!active)clearInterval(beatTimer)}});
   hostConn.on("close",function(){$("st").textContent="Disconnected. The host closed the page."});
  });
  peer.on("error",function(){$("st").textContent="Could not reach the host. Ask them to keep the page open and show the QR again."});
