@@ -627,7 +627,7 @@ function startHost(){
    verifyToken(d.tok).then(function(u){
     if(banned[u.sub]){say("You have been blocked by the host");return}
     var dom=(cfg.domain||"").toLowerCase();
-    if(dom&&String(u.email||"").toLowerCase().split("@")[1]!==dom){say("Only @"+dom+" accounts can add songs");return}
+    if(dom&&(u.email_verified!==true||String(u.email||"").toLowerCase().split("@")[1]!==dom)){say("Only @"+dom+" accounts can add songs");return}
     if(tracks.filter(function(x){return x.u===u.sub}).length>=10){say("You’ve reached the limit of 10 songs");return}
     accept(u);
    }).catch(function(){say("Please sign in with Google first")});
