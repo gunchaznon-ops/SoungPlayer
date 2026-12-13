@@ -87,6 +87,21 @@ body.guest #gh{display:block}
 body.guest #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr);height:calc(100dvh - 48px)}
 body.guest .x{display:none}
 
+/* light settings (kept subtle) */
+#cfg{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:4;width:34px;height:34px;padding:0;border-radius:50%;opacity:.28;font-size:1rem;background:rgba(255,255,255,.08)}
+#cfg:hover,#cfg:focus,#cfg.on{opacity:.9}
+#cp{display:none;position:fixed;right:calc(10px + env(safe-area-inset-right,0px));bottom:calc(54px + env(safe-area-inset-bottom,0px));z-index:4;width:min(260px,calc(100vw - 20px));background:rgba(16,10,30,.94);border:1px solid var(--bd);border-radius:14px;padding:12px;font-size:.85rem}
+#cp.open{display:block}
+.cr{display:flex;justify-content:space-between;margin:6px 0 4px;color:var(--mut)}
+#sr{padding:0;border:0;background:none;accent-color:var(--c1)}
+#chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{width:34px;height:34px;padding:0;border-radius:50%;border:2px solid transparent;font-size:.68rem}
+.chip.sel{border-color:#fff}
+#cc{display:none;gap:8px;margin-top:8px}
+#cc.on{display:flex}
+#cc input{width:auto;flex:1;min-width:0;height:34px;padding:2px}
+body.guest #cfg,body.guest #cp{display:none}
+
 /* modal */
 #m{position:fixed;inset:0;z-index:5;background:rgba(5,2,12,.8);display:none;align-items:center;justify-content:center;padding:14px}
 #m.open{display:flex}
@@ -118,6 +133,16 @@ body.guest .x{display:none}
   <div id="qr"></div>
   <div class="qt"><b>Scan to add songs</b><div id="qrst" class="hint">Creating link…</div><button id="copy">Copy link</button></div>
  </section>
+</div>
+
+<button id="cfg" aria-label="Light settings" title="Light settings">⚙</button>
+<div id="cp">
+ <div class="cr"><span>Color speed</span><b id="sv">0.5×</b></div>
+ <input type="range" id="sr" min="0.25" max="3" step="0.25" value="0.5">
+ <div class="hint">1× = one color change per beat</div>
+ <div class="cr"><span>Colors</span></div>
+ <div id="chips"></div>
+ <div id="cc"><input type="color" id="k1"><input type="color" id="k2"><input type="color" id="k3"></div>
 </div>
 
 <div id="m">
@@ -304,14 +329,14 @@ function tick(){
 }
 function restartBeat(){
  clearInterval(beatTimer);
- var ms=60000/bpm,cms=bpm>160?ms*2:ms;
+ var ms=60000/bpm,cms=Math.max(250,(bpm>160?ms*2:ms)/cfg.speed);
  root.style.setProperty("--beat",(ms/1000)+"s");
  root.style.setProperty("--tt",Math.min(cms*.9,1200)+"ms");
  tempoLabel();
  if(!active)return;
  beatN=0;tick();beatTimer=setInterval(tick,cms);
 }
-function setPal(p,b,src){pal=p;themeSrc=src;baseBpm=b;bpm=manual||(micOn&&detBpm)||b;restartBeat()}
+function setPal(p,b,src){pal=userPal()||p;themeSrc=src;baseBpm=b;bpm=manual||(micOn&&detBpm)||b;restartBeat()}
 function startTheme(t){
  var key=t.type+t.id;
  if(key!==themeKey){manual=0;taps=[];detBpm=0;env=[];times=[]}
@@ -326,6 +351,7 @@ function startTheme(t){
 function stopTheme(){
  clearInterval(beatTimer);pal=[];themeKey="";themeSrc="";
  ["--c1","--c2","--c3","--beat","--tt"].forEach(function(k){root.style.removeProperty(k)});
+ var u=userPal();if(u)applyStatic(u);
  tempoLabel();
 }
 function syncTheme(){
@@ -333,6 +359,52 @@ function syncTheme(){
  if(!t){if(themeKey)stopTheme();return}
  if(t.type+t.id!==themeKey||(themeSrc==="mood"&&(t.name||"")!==themeName))startTheme(t);
 }
+var cfg={speed:.5,mode:"auto",custom:["#ff3d81","#7a5cff","#18d6e6"]};
+var PRESETS={neon:["#ff3d81","#7a5cff","#18d6e6"],ocean:["#00c2ff","#2979ff","#00e5b0"],sunset:["#ff5e3a","#ff2a68","#ffb300"],forest:["#2ecc71","#00bfa5","#c6ff00"],candy:["#ff6ec7","#ffd166","#7bffd4"]};
+try{
+ var sv=JSON.parse(localStorage.getItem("mvplayer.theme")||"null");
+ if(sv){
+  cfg.speed=Math.max(.25,Math.min(3,+sv.speed||1));
+  if(typeof sv.mode==="string")cfg.mode=sv.mode;
+  if(Array.isArray(sv.custom)&&sv.custom.length===3&&sv.custom.every(function(c){return/^#[0-9a-f]{6}$/i.test(c)}))cfg.custom=sv.custom;
+ }
+}catch(e){}
+function userPal(){return cfg.mode==="custom"?cfg.custom:(PRESETS[cfg.mode]||null)}
+function saveCfg(){try{localStorage.setItem("mvplayer.theme",JSON.stringify(cfg))}catch(e){}}
+function applyStatic(u){root.style.setProperty("--c1",u[0]);root.style.setProperty("--c2",u[1]);root.style.setProperty("--c3",u[2])}
+function applyCfg(){
+ var u=userPal();
+ if(u){pal=u;if(active)restartBeat();else{applyStatic(u);tempoLabel()}return}
+ var t=(cur>=0&&cur<tracks.length)?tracks[cur]:null,m=manual,d=detBpm;
+ if(t){themeKey="";startTheme(t);manual=m;detBpm=d;if(m){bpm=m;restartBeat()}}
+ else stopTheme();
+}
+function chipBg(m){
+ var c=m==="custom"?cfg.custom:PRESETS[m];
+ return c?"linear-gradient(135deg,"+c[0]+","+c[1]+","+c[2]+")":"rgba(255,255,255,.1)";
+}
+function renderChips(){
+ var box=$("chips");box.innerHTML="";
+ [["auto","Auto"],["neon",""],["ocean",""],["sunset",""],["forest",""],["candy",""],["custom","✎"]].forEach(function(o){
+  var b=document.createElement("button");b.className="chip"+(cfg.mode===o[0]?" sel":"");
+  b.style.background=chipBg(o[0]);b.textContent=o[1];b.setAttribute("aria-label",o[0]);
+  b.onclick=function(){cfg.mode=o[0];saveCfg();renderChips();$("cc").classList.toggle("on",o[0]==="custom");applyCfg()};
+  box.appendChild(b);
+ });
+}
+$("sr").value=cfg.speed;$("sv").textContent=cfg.speed+"×";
+$("sr").oninput=function(){cfg.speed=+$("sr").value;$("sv").textContent=cfg.speed+"×";saveCfg();if(pal.length&&active)restartBeat()};
+["k1","k2","k3"].forEach(function(id,i){
+ $(id).value=cfg.custom[i];
+ $(id).oninput=function(){cfg.custom[i]=$(id).value;saveCfg();renderChips();if(cfg.mode==="custom")applyCfg()};
+});
+$("cc").classList.toggle("on",cfg.mode==="custom");
+renderChips();
+$("cfg").onclick=function(){var o=$("cp").classList.toggle("open");$("cfg").classList.toggle("on",o)};
+document.addEventListener("click",function(e){
+ if(!$("cp").contains(e.target)&&e.target!==$("cfg")){$("cp").classList.remove("open");$("cfg").classList.remove("on")}
+});
+if(userPal())applyStatic(userPal());
 $("tempo").onclick=function(){
  if(micOn)micStop();
  var now=Date.now();
